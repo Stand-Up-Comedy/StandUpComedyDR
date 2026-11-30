@@ -11,6 +11,9 @@
 --   auto - volba při založení: 2 hráči = duel, víc = mass
 --   diff - rozdíl: všichni hodí jednou 1..start, nejnižší platí nejvyššímu rozdíl hodů
 --          (při shodě na nejvyšším nebo nejnižším hodu se hází znovu)
+--   bj   - blackjack (zatím jen GM a oficíři): každý začne dvěma hody 1-11, pak se po kolech
+--          buď líže (/roll 1-11), nebo stojí. Přes 21 vypadává, nejblíž 21 bere sázku od
+--          ostatních. Shoda na nejvyšším = rozstřel jen mezi nimi.
 -- Double or nothing: po duelu může hostitel založit odvetu stejné dvojice o všechno,
 -- co poražený dluží (s.don = id předchozí hry). Vyhraje-li poražený, dluhy se vyrovnají.
 local _, ns = ...
@@ -21,6 +24,17 @@ ns.Game = G
 G.state = nil
 
 G.MODES = { "auto", "duel", "mass", "ring", "diff" }
+G.BJ_ROLL, G.BJ_GOAL = 11, 21
+
+-- Blackjack se zatím zkouší: vidí ho jen guild master a oficíři
+local function bjAllowed() return ns.Sync.IsOfficer() end
+function G.Modes()
+    if not bjAllowed() then return G.MODES end
+    local t = {}
+    for i, m in ipairs(G.MODES) do t[i] = m end
+    t[#t + 1] = "bj"
+    return t
+end
 function G.ModeName(m) return T("mode_" .. (m or "auto")) end
 function G.ModeHelp(m) return T("help_" .. (m or "auto")) end
 
@@ -122,7 +136,7 @@ local function serialize(s)
 end
 
 local PHASES = { lobby = true, running = true, done = true }
-local PSTATES = { a = true, o = true, s = true, w = true }
+local PSTATES = { a = true, o = true, s = true, w = true, t = true } -- t = stojí (blackjack)
 
 local function deserialize(str)
     local id, host, phase, mode, bet, start, round, curMax, turn, remaining, winner, plist, choice, loser, limit,
@@ -219,6 +233,10 @@ local function scheduleBots()
                 p.pending = nil
                 local cur = G.state
                 if not cur or cur.id ~= id or cur.phase ~= "running" or p.state ~= "a" then return end
+                if cur.mode == "bj" and cur.curMax ~= 1 and (p.last or 0) >= 16 then
+                    G.Stand(p.name)
+                    return
+                end
                 local max = turnBased(cur) and cur.curMax or p.max
                 local roll = math.random(1, max)
                 announce(T("bot_rolled", ns.Display(p.name), roll, max))
@@ -296,7 +314,9 @@ end
 
 function G.Create(bet)
     local test = G.testMode
-    if not newLobby(bet, test, ns.db.mode or "auto") then return end
+    local choice = ns.db.mode or "auto"
+    if choice == "bj" and not bjAllowed() then choice = "auto" end
+    if not newLobby(bet, test, choice) then return end
     local me, start = ns.Me(), G.state.start
     G.AddPlayer(me)
     if test then
@@ -438,11 +458,18 @@ end
 local function forMyGame(id) return isHost() and (id == "" or id == G.state.id) end
 ns.OnComm("JOIN", function(sender, id) if forMyGame(id) then G.AddPlayer(sender) end end)
 ns.OnComm("LEAVE", function(sender, id) if forMyGame(id) then G.RemovePlayer(sender) end end)
+ns.OnComm("STAND", function(sender, id) if forMyGame(id) then G.Stand(sender) end end)
 
 -- Hráči bez addonu se přidají napsáním "join" do party/raid chatu
 local function onGroupChat(text, sender)
-    if not isHost() or G.state.phase ~= "lobby" then return end
+    if not isHost() then return end
     if ns.IsSecret(text, sender) then return end
+    -- hráči bez addonu v blackjacku stojí napsáním "stop"
+    if G.state.phase == "running" then
+        if text:lower():match("^%s*stop%s*$") then G.Stand(ns.Normalize(sender)) end
+        return
+    end
+    if G.state.phase ~= "lobby" then return end
     if text:lower():match("^%s*join%s*$") then G.AddPlayer(ns.Normalize(sender)) end
 end
 for _, ev in ipairs({ "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID",
@@ -512,6 +539,9 @@ function G.Start()
     elseif mode == "diff" then
         announce(T("diff_start", n, s.start))
         G.NextRound()
+    elseif mode == "bj" then
+        announce(T("bj_start", n, ns.Gold(s.bet)))
+        G.BjDeal(s.players)
     else
         announce(T("mass_start", n, ns.Gold(s.bet), ns.Gold(s.bet * (n - 1))))
         G.NextRound()
@@ -556,6 +586,130 @@ function G.NextRound()
     announce(T("round_start", s.round, #alive(), limit))
     setTimer(function() G.ResolveRound() end)
     push()
+end
+
+---------------------------------------------------------------------------
+-- Blackjack: s.curMax == 1 značí rozdávání (dva hody), p.last = součet bodů
+---------------------------------------------------------------------------
+local function bjTimer()
+    setTimer(function() G.ResolveRound() end)
+    push()
+end
+
+local function bjTotals(list)
+    local t = {}
+    for i, p in ipairs(list) do t[i] = ("%s %d"):format(ns.Display(p.name), p.last or 0) end
+    return table.concat(t, ", ")
+end
+
+-- Rozdání: na začátku všem, při shodě jen těm, kdo ji mají
+function G.BjDeal(list)
+    local s = G.state
+    s.round, s.curMax = s.round + 1, 1
+    for _, p in ipairs(list) do
+        p.state, p.max, p.last, p.rolled, p.deals = "a", G.BJ_ROLL, 0, false, 0
+    end
+    announce(T("bj_deal", names(list), G.BJ_ROLL))
+    bjTimer()
+end
+
+-- Po odehraném kole: další kolo, vítěz, rozstřel, nebo remíza
+local function bjAdvance()
+    local s = G.state
+    for _, p in ipairs(s.players) do
+        if p.state == "a" and not p.rolled then
+            push()
+            return
+        end
+    end
+    stopTimer()
+    local live, playing = {}, {}
+    for _, p in ipairs(s.players) do
+        if p.state == "a" then playing[#playing + 1] = p end
+        if p.state == "a" or p.state == "t" then live[#live + 1] = p end
+    end
+    if #live == 0 then
+        announce(T("bj_all_bust"))
+        return G.FinishDraw()
+    end
+    if #live == 1 then return G.Finish(live[1].name) end
+    if #playing > 0 then
+        s.round, s.curMax = s.round + 1, 0
+        for _, p in ipairs(playing) do p.rolled = false end
+        announce(T("bj_round", bjTotals(playing), G.BJ_ROLL))
+        return bjTimer()
+    end
+    local best = 0
+    for _, p in ipairs(live) do best = math.max(best, p.last) end
+    local top = {}
+    for _, p in ipairs(live) do
+        if p.last == best then top[#top + 1] = p else p.state = "o" end
+    end
+    if #top == 1 then return G.Finish(top[1].name) end
+    announce(T("bj_tie", names(top), best))
+    G.BjDeal(top)
+end
+
+-- Čas vypršel: kdo se nerozhodl, stojí; kdo nestihl rozdání, vypadává
+local function bjTimeout()
+    local s = G.state
+    local idle, out = {}, {}
+    for _, p in ipairs(s.players) do
+        if p.state == "a" and not p.rolled then
+            if s.curMax == 1 then
+                p.state = "o"
+                out[#out + 1] = p
+            else
+                p.state = "t"
+                idle[#idle + 1] = p
+            end
+            p.rolled = true
+        end
+    end
+    if #out > 0 then announce(T("timeout_round", names(out))) end
+    if #idle > 0 then announce(T("bj_idle", names(idle))) end
+    bjAdvance()
+end
+
+-- Hostitel: hráč chce stát (jen po rozdání)
+function G.Stand(name)
+    local s = G.state
+    if not isHost() or s.phase ~= "running" or s.mode ~= "bj" or s.curMax == 1 then return end
+    local p = G.FindPlayer(name)
+    if not p or p.state ~= "a" or p.rolled then return end
+    p.state, p.rolled = "t", true
+    announce(T("bj_stands", ns.Display(p.name), p.last))
+    bjAdvance()
+end
+
+-- Můžu teď stát?
+function G.CanStand()
+    local s = G.state
+    return s ~= nil and s.mode == "bj" and s.curMax ~= 1 and G.MyRollMax() ~= nil
+end
+
+function G.MyStand()
+    if not G.CanStand() then return end
+    if isHost() then G.Stand(ns.Me()) else ns.SendGroup("STAND", G.state.id) end
+end
+
+local function bjRoll(p, roll)
+    local s = G.state
+    p.last = (p.last or 0) + roll
+    if s.curMax == 1 then
+        p.deals = (p.deals or 0) + 1
+        p.rolled = p.deals >= 2
+    else
+        p.rolled = true
+    end
+    if p.last > G.BJ_GOAL then
+        p.state, p.rolled = "o", true
+        announce(T("bj_bust", ns.Display(p.name), p.last))
+    elseif p.last == G.BJ_GOAL then
+        p.state, p.rolled = "t", true
+        announce(T("bj_21", ns.Display(p.name)))
+    end
+    bjAdvance()
 end
 
 -- Rozdíl: kdo nehodil včas, počítá se mu 1 (jinak by šlo počkat na hody ostatních a nehodit)
@@ -611,6 +765,7 @@ function G.ResolveRound()
     end
     log(("Vyhodnocení kola %d: %s"):format(s.round, table.concat(dbg, " | ")))
     if s.mode == "diff" then return resolveDiff() end
+    if s.mode == "bj" then return bjTimeout() end
     local survivors, ones, idle = {}, {}, {}
     for _, p in ipairs(alive()) do
         if not p.rolled then
@@ -680,6 +835,7 @@ function G.OnRoll(name, roll, low, high)
             return
         end
         if low ~= 1 or high ~= p.max then return invalid(p, low, high, p.max) end
+        if s.mode == "bj" then return bjRoll(p, roll) end
         p.rolled, p.last = true, roll
         for _, q in ipairs(alive()) do
             if not q.rolled then
@@ -839,6 +995,7 @@ end
 ns.OnComm("STATE", function(sender, rest)
     local s = deserialize(rest)
     if not s or s.host ~= sender then return end
+    if (s.mode == "bj" or s.choice == "bj") and not bjAllowed() then return end
     remember(s)
     local cur = G.state
     if cur and cur.isHost and cur.phase ~= "done" then

@@ -558,7 +558,7 @@ local function BuildGame(p)
     gp.cancel:SetPoint("LEFT", gp.startBtn, "RIGHT", GAP, 0)
     -- Přepínač režimu: klik přepne na další režim
     gp.mode = Btn(p, "", W * 2 + GAP, 26, function()
-        local modes, cur = G.MODES, ns.db.mode or "auto"
+        local modes, cur = G.Modes(), ns.db.mode or "auto"
         local s = G.state
         if s and s.isHost and s.phase == "lobby" then cur = s.choice or cur end
         local nextMode = modes[1]
@@ -619,6 +619,10 @@ local function BuildGame(p)
 
     gp.roll = Btn(p, "", 280, 42, G.Roll, true)
     gp.roll:SetPoint("BOTTOM", 0, 6)
+    -- blackjack: vedle hodu tlačítko Stát
+    gp.stand = Loc(Btn(p, "", 110, 42, G.MyStand), "btn_stand")
+    gp.stand:SetPoint("BOTTOMRIGHT", 0, 6)
+    gp.stand:Hide()
     -- Pulzující záře, když jsem na řadě
     gp.glow = gp.roll:CreateTexture(nil, "OVERLAY")
     gp.glow:SetPoint("TOPLEFT", -2, 2)
@@ -669,7 +673,10 @@ end
 statusBody = function(s)
     if not s then return T("st_none") end
     local G = ns.Game
-    if s.phase == "done" and not s.winner then return T("st_draw") end
+    if s.phase == "done" and not s.winner then return T(s.mode == "bj" and "st_bj_draw" or "st_draw") end
+    if s.phase == "running" and s.mode == "bj" then
+        return T(s.curMax == 1 and "st_bj_deal" or "st_bj", ns.Gold(s.bet), s.round or 0)
+    end
     if s.phase == "lobby" then
         return T("st_lobby", G.ModeName(s.choice), #s.players, ns.Gold(s.bet), s.start, ns.Display(s.host))
     elseif s.phase == "running" then
@@ -718,7 +725,12 @@ local function RefreshGame()
     UpdateTimer()
 
     local max = G.MyRollMax()
-    gp.roll:SetText(max and T("btn_roll_range", max) or T("btn_roll"))
+    local bj = s and s.mode == "bj" and s.phase == "running"
+    gp.roll:ClearAllPoints()
+    if bj then gp.roll:SetPoint("BOTTOMLEFT", 0, 6) else gp.roll:SetPoint("BOTTOM", 0, 6) end
+    gp.stand:SetShown(bj and true or false)
+    gp.stand:SetEnabled(G.CanStand())
+    gp.roll:SetText(max and T(bj and "btn_hit" or "btn_roll_range", max) or T("btn_roll"))
     local canRoll = G.CanRollNow()
     gp.roll:SetEnabled(canRoll)
     if canRoll then
@@ -735,7 +747,23 @@ local function RefreshGame()
     gp.list:SetItems(players, function(row, p, idx)
         local info, icon
         local onTurn = false
-        if p.state == "w" then
+        if s.mode == "bj" and s.phase ~= "lobby" then
+            local total = p.last or 0
+            if p.state == "w" then
+                info, icon = "|cff60ff80" .. T("pl_winner") .. "|r  " .. T("pl_bj", total), ICON_READY
+            elseif p.state == "o" then
+                info = "|cff888888" .. T(total > G.BJ_GOAL and "pl_bj_bust" or "pl_bj_lost", total) .. "|r"
+                icon = ICON_NOT
+            elseif p.state == "t" then
+                info = T("pl_bj_stand", total)
+            elseif p.state == "s" then
+                info = "|cff888888" .. T("pl_bj", total) .. "|r"
+            else
+                onTurn = not p.rolled
+                info = onTurn and (ACCENT .. T("pl_bj_choosing", total) .. "|r") or T("pl_bj", total)
+                if onTurn then icon = ICON_WAIT end
+            end
+        elseif p.state == "w" then
             info, icon = "|cff60ff80" .. T("pl_winner") .. "|r", ICON_READY
         elseif p.state == "o" then
             info = (s.loser and ("|cffff6060" .. T("pl_pays") .. "|r") or ("|cff888888" .. T("pl_out") .. "|r"))

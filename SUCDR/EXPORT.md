@@ -146,7 +146,7 @@ Všechny částky jsou v celých goldech. Všechny časy jsou Unix timestamp v s
 | `time` | číslo | konec hry |
 | `host` | text | kdo hru založil |
 | `bet` | číslo | sázka (v režimu `diff` rozdíl hodů, tedy kolik se platí) |
-| `mode` | text | `duel`, `mass` (hromadný), `ring` (okruh) nebo `diff` (rozdíl, od 0.10.0) |
+| `mode` | text | `duel`, `mass` (hromadný), `ring` (okruh), `diff` (rozdíl, od 0.10.0) nebo `bj` (blackjack, od 0.13.0) |
 | `players` | pole textů | všichni hráči |
 | `winner` | text | vítěz |
 | `loser` | text / chybí | jen v režimech `ring` a `diff`: jediný, kdo platí |

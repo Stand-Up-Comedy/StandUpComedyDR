@@ -41,6 +41,13 @@ function S.IsGuildMasterName(name)
     return false
 end
 
+-- Guild master nebo oficír (vidí oficírské poznámky)
+function S.IsOfficer()
+    if not IsInGuild() then return false end
+    if S.IsGuildMaster() then return true end
+    return C_GuildInfo ~= nil and C_GuildInfo.CanViewOfficerNote ~= nil and C_GuildInfo.CanViewOfficerNote() == true
+end
+
 function S.IsGuildMember(name)
     if not name or not IsInGuild() then return false end
     for i = 1, GetNumGuildMembers() do
