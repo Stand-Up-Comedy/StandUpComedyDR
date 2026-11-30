@@ -115,6 +115,7 @@ end
 -- (nepočítají se do součtů, dokud je hráč nepotvrdí).
 function L.AddGame(g, verified)
     if not g.id or not g.bet or db().games[g.id] then return false end
+    if db().removed and db().removed[g.id] then return false end -- sám jsem ji smazal
     if not verified then g.unverified = true end
     db().games[g.id] = g
     L.rev = L.rev + 1
@@ -328,6 +329,7 @@ ns.OnComm("DEBT", function(sender, rest)
     amount = tonumber(amount)
     if not paid or not amount or amount < 1 or from == to or (sender ~= from and sender ~= to) then return end
     if id ~= (game or "") .. ":" .. from then return end
+    if db().removed and db().removed[game] then return end
     local me = ns.Me()
     local d = db().debts[id]
     if not d then
@@ -368,6 +370,91 @@ ns.OnComm("SYNCALL", function(sender)
         end
     end
 end)
+
+---------------------------------------------------------------------------
+-- Smazání her mezi vlastními postavami (/sucdr test clear <část jména>)
+---------------------------------------------------------------------------
+L.MIN_PATTERN = 3
+
+-- Hry, kde VŠICHNI hráči mají v názvu postavy daný text, a jejich dluhy.
+-- Vrací { games = {id,...}, debts = {id,...}, names = {jméno,...} }
+function L.FindOwn(text)
+    text = text:lower()
+    local found = { games = {}, debts = {}, names = {} }
+    local seen, gone = {}, {}
+    local function match(name)
+        local short = name and (name:match("^([^%-]+)") or name)
+        return short ~= nil and short:lower():find(text, 1, true) ~= nil
+    end
+    local function note(name)
+        if not seen[name] then
+            seen[name] = true
+            found.names[#found.names + 1] = name
+        end
+    end
+    for id, g in pairs(db().games) do
+        local all = #g.players > 0
+        for _, n in ipairs(g.players) do
+            if not match(n) then all = false end
+        end
+        if all then
+            found.games[#found.games + 1] = id
+            gone[id] = true
+            for _, n in ipairs(g.players) do note(n) end
+        end
+    end
+    -- dluhy smazaných her a dluhy mezi vlastními postavami, ke kterým už hra není
+    for id, d in pairs(db().debts) do
+        if gone[d.game] or (not db().games[d.game] and match(d.from) and match(d.to)) then
+            found.debts[#found.debts + 1] = id
+            note(d.from)
+            note(d.to)
+        end
+    end
+    table.sort(found.names)
+    return found
+end
+
+-- Smaže nalezené. Id her si pamatuje, aby je synchronizace od ostatních nevrátila.
+function L.RemoveOwn(found)
+    db().removed = db().removed or {}
+    for _, id in ipairs(found.games) do
+        db().games[id] = nil
+        db().removed[id] = true
+    end
+    for _, id in ipairs(found.debts) do
+        local d = db().debts[id]
+        if d then
+            db().removed[d.game] = true
+            db().debts[id] = nil
+        end
+    end
+    L.rev = L.rev + 1
+    ns.Print(ns.T("own_cleared", #found.games, #found.debts))
+    ns.RefreshUI()
+end
+
+local function removed(gameId) return db().removed ~= nil and db().removed[gameId] == true end
+
+function L.ClearOwn(text)
+    if #text < L.MIN_PATTERN then
+        ns.Print(ns.T("own_short", L.MIN_PATTERN))
+        return
+    end
+    local found = L.FindOwn(text)
+    if #found.games == 0 and #found.debts == 0 then
+        ns.Print(ns.T("own_none", text))
+        return
+    end
+    local list = {}
+    for i, n in ipairs(found.names) do list[i] = ns.Display(n) end
+    ns.UI.Confirm(ns.T("own_confirm", #found.games, #found.debts, table.concat(list, ", ")), {
+        { ns.T("btn_yes"), function() L.RemoveOwn(found) end },
+        { ns.T("btn_no"), nil, true },
+    })
+end
+
+L.IsRemoved = removed
 
 -- Smaže všechny testovací hry a dluhy
 function L.ClearTest()

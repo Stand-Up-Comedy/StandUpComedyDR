@@ -1535,7 +1535,10 @@ SlashCmdList.SUCDR = function(input)
         local name = rawArg ~= "" and rawArg or (UnitIsPlayer("target") and ns.UnitFull("target"))
         ns.Challenge.Send(name or nil)
     elseif cmd == "test" then
-        if arg == "clear" then
+        local part = arg:match("^clear%s+(%S+)$")
+        if part then
+            ns.Ledger.ClearOwn(part)
+        elseif arg == "clear" then
             ns.Ledger.ClearTest()
         else
             UI.ToggleTestMode()
