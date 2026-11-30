@@ -13,7 +13,8 @@
 --          (při shodě na nejvyšším nebo nejnižším hodu se hází znovu)
 --   bj   - blackjack (zatím jen GM a oficíři): každý začne dvěma hody 1-11, pak se po kolech
 --          buď líže (/roll 1-11), nebo stojí. Přes 21 vypadává, nejblíž 21 bere sázku od
---          ostatních. Shoda na nejvyšším = rozstřel jen mezi nimi.
+--          ostatních. Shoda na nejvyšším = rozstřel jen mezi nimi. Oko (1 + 1 při rozdání)
+--          bere hned, 11 + 11 při rozdání = 21.
 -- Double or nothing: po duelu může hostitel založit odvetu stejné dvojice o všechno,
 -- co poražený dluží (s.don = id předchozí hry). Vyhraje-li poražený, dluhy se vyrovnají.
 local _, ns = ...
@@ -607,7 +608,7 @@ function G.BjDeal(list)
     local s = G.state
     s.round, s.curMax = s.round + 1, 1
     for _, p in ipairs(list) do
-        p.state, p.max, p.last, p.rolled, p.deals = "a", G.BJ_ROLL, 0, false, 0
+        p.state, p.max, p.last, p.rolled, p.deals, p.oko = "a", G.BJ_ROLL, 0, false, 0, nil
     end
     announce(T("bj_deal", names(list), G.BJ_ROLL))
     bjTimer()
@@ -623,6 +624,19 @@ local function bjAdvance()
         end
     end
     stopTimer()
+    -- Oko (1 + 1 při rozdání) bere hned; víc ok = rozstřel jen mezi nimi
+    local oko = {}
+    for _, p in ipairs(s.players) do
+        if p.oko then oko[#oko + 1] = p end
+    end
+    if #oko == 1 then return G.Finish(oko[1].name) end
+    if #oko > 1 then
+        for _, p in ipairs(s.players) do
+            if not p.oko and (p.state == "a" or p.state == "t") then p.state = "o" end
+        end
+        announce(T("bj_oko_tie", names(oko)))
+        return G.BjDeal(oko)
+    end
     local live, playing = {}, {}
     for _, p in ipairs(s.players) do
         if p.state == "a" then playing[#playing + 1] = p end
@@ -699,6 +713,13 @@ local function bjRoll(p, roll)
     if s.curMax == 1 then
         p.deals = (p.deals or 0) + 1
         p.rolled = p.deals >= 2
+        if p.deals == 2 and p.last == 2 then -- 1 + 1 = oko, bere hned
+            p.last, p.oko, p.state = G.BJ_GOAL, true, "t"
+            announce(T("bj_oko", ns.Display(p.name)))
+            return bjAdvance()
+        elseif p.deals == 2 and p.last == 22 then -- 11 + 11 = 21
+            p.last = G.BJ_GOAL
+        end
     else
         p.rolled = true
     end

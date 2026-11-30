@@ -84,10 +84,43 @@ for n in ["Anna", "Bob"]:
 
 # --- přes 21 a poslední zbývající ------------------------------------------------
 w, a = start(["Anna", "Bob"])
-roll(w, "Anna", 11); roll(w, "Anna", 11)
-check(st(a, "Anna").startswith("o:22"), "22 = vypadává hned", st(a, "Anna"))
+roll(w, "Anna", 10); roll(w, "Anna", 9)
 roll(w, "Bob", 2); roll(w, "Bob", 3)
+roll(w, "Anna", 5)
+check(st(a, "Anna").startswith("o:24"), "Přes 21 = vypadává", st(a, "Anna"))
+stand(w, "Bob")
 check(state(a, "winner") == "Bob" + R, "Zbývající hráč vyhrává")
+
+# --- 11 + 11 při rozdání = 21 ------------------------------------------------------
+w, a = start(["Anna", "Bob"])
+roll(w, "Anna", 11); roll(w, "Anna", 11)
+check(st(a, "Anna") == "t:21", "11 + 11 při rozdání = 21 a stojí", st(a, "Anna"))
+
+# --- oko (1 + 1 při rozdání) bere hned ------------------------------------------------
+w, a = start(["Anna", "Bob", "Dana"])
+roll(w, "Bob", 1); roll(w, "Bob", 1)
+check(state(a, "phase") == "running", "Oko čeká, až rozdání dohrají ostatní")
+roll(w, "Anna", 11); roll(w, "Anna", 10)
+roll(w, "Dana", 5); roll(w, "Dana", 6)
+check(state(a, "winner") == "Bob" + R, "Oko vyhrává i proti 21", state(a, "winner"))
+check(debts(a).count(":1000:O") == 2, "Oba ostatní platí oku", debts(a))
+check(any("oko (1 + 1)" in str(m) for m in a.out()), "Hláška o oku v chatu")
+
+# --- 1 + 1 po rozdání není oko ----------------------------------------------------------
+w, a = start(["Anna", "Bob"])
+roll(w, "Anna", 1); roll(w, "Anna", 5); roll(w, "Bob", 9); roll(w, "Bob", 9)
+roll(w, "Anna", 1)
+check(st(a, "Anna") == "a:7" and state(a, "phase") == "running", "Jednička při líznutí je jen 1", st(a, "Anna"))
+
+# --- víc ok = rozstřel jen mezi nimi --------------------------------------------------------
+w, a = start(["Anna", "Bob", "Dana"])
+for n, x, y in (("Anna", 1, 1), ("Bob", 1, 1), ("Dana", 11, 10)):
+    roll(w, n, x); roll(w, n, y)
+check(state(a, "phase") == "running" and state(a, "curMax") == 1, "Dvě oka = nové rozdání")
+check(st(a, "Dana").startswith("o") and st(a, "Anna") == "a:0" and st(a, "Bob") == "a:0",
+      "Rozstřel jen mezi oky", (st(a, "Anna"), st(a, "Bob"), st(a, "Dana")))
+roll(w, "Anna", 1); roll(w, "Anna", 1); roll(w, "Bob", 10); roll(w, "Bob", 10)
+check(state(a, "winner") == "Anna" + R and debts(a).count(":1000:O") == 2, "Oko v rozstřelu bere, platí oba")
 
 # --- 21 stojí sám, tři hráči platí vítězi ----------------------------------------
 w, a = start(["Anna", "Bob", "Dana"])
@@ -118,7 +151,9 @@ check(state(a, "winner") == "Anna" + R and debts(a).count(":1000:O") == 2, "Po r
 # --- všichni přes = remíza, nic se neukládá ------------------------------------------
 w, a = start(["Anna", "Bob"])
 for n in ("Anna", "Bob"):
-    roll(w, n, 11); roll(w, n, 11)
+    roll(w, n, 10); roll(w, n, 10)
+for n in ("Anna", "Bob"):
+    roll(w, n, 5)
 check(state(a, "phase") == "done" and state(a, "winner") is None and debts(a) == "", "Všichni přes: remíza bez dluhu")
 
 # --- limit při rozdávání, "stop" v chatu, špatný rozsah ------------------------------
