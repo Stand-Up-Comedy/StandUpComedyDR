@@ -558,7 +558,7 @@ local function BuildGame(p)
     gp.cancel:SetPoint("LEFT", gp.startBtn, "RIGHT", GAP, 0)
     -- Přepínač režimu: klik přepne na další režim
     gp.mode = Btn(p, "", W * 2 + GAP, 26, function()
-        local modes, cur = G.MODES, ns.db.mode or "auto"
+        local modes, cur = G.Modes(), ns.db.mode or "auto"
         local s = G.state
         if s and s.isHost and s.phase == "lobby" then cur = s.choice or cur end
         local nextMode = modes[1]
@@ -619,6 +619,10 @@ local function BuildGame(p)
 
     gp.roll = Btn(p, "", 280, 42, G.Roll, true)
     gp.roll:SetPoint("BOTTOM", 0, 6)
+    -- blackjack: vedle hodu tlačítko Stát
+    gp.stand = Loc(Btn(p, "", 110, 42, G.MyStand), "btn_stand")
+    gp.stand:SetPoint("BOTTOMRIGHT", 0, 6)
+    gp.stand:Hide()
     -- Pulzující záře, když jsem na řadě
     gp.glow = gp.roll:CreateTexture(nil, "OVERLAY")
     gp.glow:SetPoint("TOPLEFT", -2, 2)
@@ -669,7 +673,10 @@ end
 statusBody = function(s)
     if not s then return T("st_none") end
     local G = ns.Game
-    if s.phase == "done" and not s.winner then return T("st_draw") end
+    if s.phase == "done" and not s.winner then return T(s.mode == "bj" and "st_bj_draw" or "st_draw") end
+    if s.phase == "running" and s.mode == "bj" then
+        return T(s.curMax == 1 and "st_bj_deal" or "st_bj", ns.Gold(s.bet), s.round or 0)
+    end
     if s.phase == "lobby" then
         return T("st_lobby", G.ModeName(s.choice), #s.players, ns.Gold(s.bet), s.start, ns.Display(s.host))
     elseif s.phase == "running" then
@@ -718,7 +725,12 @@ local function RefreshGame()
     UpdateTimer()
 
     local max = G.MyRollMax()
-    gp.roll:SetText(max and T("btn_roll_range", max) or T("btn_roll"))
+    local bj = s and s.mode == "bj" and s.phase == "running"
+    gp.roll:ClearAllPoints()
+    if bj then gp.roll:SetPoint("BOTTOMLEFT", 0, 6) else gp.roll:SetPoint("BOTTOM", 0, 6) end
+    gp.stand:SetShown(bj and true or false)
+    gp.stand:SetEnabled(G.CanStand())
+    gp.roll:SetText(max and T(bj and "btn_hit" or "btn_roll_range", max) or T("btn_roll"))
     local canRoll = G.CanRollNow()
     gp.roll:SetEnabled(canRoll)
     if canRoll then
@@ -735,7 +747,23 @@ local function RefreshGame()
     gp.list:SetItems(players, function(row, p, idx)
         local info, icon
         local onTurn = false
-        if p.state == "w" then
+        if s.mode == "bj" and s.phase ~= "lobby" then
+            local total = p.last or 0
+            if p.state == "w" then
+                info, icon = "|cff60ff80" .. T("pl_winner") .. "|r  " .. T("pl_bj", total), ICON_READY
+            elseif p.state == "o" then
+                info = "|cff888888" .. T(total > G.BJ_GOAL and "pl_bj_bust" or "pl_bj_lost", total) .. "|r"
+                icon = ICON_NOT
+            elseif p.state == "t" then
+                info = T("pl_bj_stand", total)
+            elseif p.state == "s" then
+                info = "|cff888888" .. T("pl_bj", total) .. "|r"
+            else
+                onTurn = not p.rolled
+                info = onTurn and (ACCENT .. T("pl_bj_choosing", total) .. "|r") or T("pl_bj", total)
+                if onTurn then icon = ICON_WAIT end
+            end
+        elseif p.state == "w" then
             info, icon = "|cff60ff80" .. T("pl_winner") .. "|r", ICON_READY
         elseif p.state == "o" then
             info = (s.loser and ("|cffff6060" .. T("pl_pays") .. "|r") or ("|cff888888" .. T("pl_out") .. "|r"))
@@ -999,6 +1027,7 @@ end
 -- Záložka Statistiky (moje čísla + žebříček)
 ---------------------------------------------------------------------------
 local stp = {}
+local totalsFrame -- okno Celkem
 local PERIODS = { "all", "30", "7" }
 local SORTS = { "net", "wins", "games" }
 
@@ -1049,6 +1078,8 @@ local function BuildStats(p)
         ns.RefreshUI()
     end)
     stp.period:SetPoint("TOPRIGHT", 0, -2)
+    stp.totals = Loc(Btn(p, "", 100, 24, function() UI.ShowTotals() end), "btn_totals")
+    stp.totals:SetPoint("RIGHT", stp.period, "LEFT", -6, 0)
 
     local keys = { "stats_games", "stats_wins", "stats_net", "stats_best" }
     stp.cards = {}
@@ -1113,6 +1144,9 @@ local function RefreshStats()
     local mine = stats[me] or { games = 0, wins = 0, net = 0, best = 0, streak = 0, bestStreak = 0 }
 
     stp.period:SetText(T("stats_period_" .. period))
+    stp.totals:SetShown(ns.Sync.IsGuildMaster())
+    -- otevřený přehled se řídí stejným obdobím
+    if totalsFrame and totalsFrame:IsShown() then UI.ShowTotals() end
     stp.sort:SetText(T("stats_sort", T("stats_sort_" .. (ns.db.statsSort or "net"))))
     stp.cards[1].value:SetText(tostring(mine.games))
     local pct = mine.games > 0 and math.floor(mine.wins * 100 / mine.games + 0.5) or 0
@@ -1308,6 +1342,54 @@ function UI.ApplyTexts()
     if f and f:IsShown() then SelectTab(current) end
 end
 
+-- Celkový přehled (jen guild master): okno s čísly za období zvolené ve statistikách
+local function totalsText()
+    local period = ns.db.statsPeriod or "all"
+    local since = (period ~= "all") and (time() - tonumber(period) * 86400) or nil
+    local s = ns.Ledger.Totals(since)
+    local modes = {}
+    for mode, n in pairs(s.modes) do modes[#modes + 1] = { mode, n } end
+    table.sort(modes, function(a, b)
+        if a[2] ~= b[2] then return a[2] > b[2] end
+        return a[1] < b[1]
+    end)
+    local lines = {
+        ACCENT .. T("stats_period_" .. period) .. "|r", "",
+        T("tot_games", s.games),
+        T("tot_volume", ns.Gold(s.volume)),
+        T("tot_paid", ns.Gold(s.paid)),
+        T("tot_open", ns.Gold(s.open)),
+        T("tot_settled", ns.Gold(s.settled)),
+        "",
+        s.bestName and T("tot_best", ns.Gold(s.best), ns.Display(s.bestName)) or T("tot_best_none"),
+        T("tot_avg", ns.Gold(s.games > 0 and math.floor(s.bets / s.games + 0.5) or 0)),
+        T("tot_players", s.players),
+        "", ACCENT .. T("tot_modes") .. "|r",
+    }
+    for _, m in ipairs(modes) do lines[#lines + 1] = ("%s: %d"):format(ns.Game.ModeName(m[1]), m[2]) end
+    lines[#lines + 1] = ""
+    lines[#lines + 1] = "|cff888888" .. T("tot_note") .. "|r"
+    return table.concat(lines, "\n")
+end
+
+function UI.ShowTotals()
+    if not ns.Sync.IsGuildMaster() then return end
+    if not totalsFrame then
+        totalsFrame = Window("SUCDRTotalsFrame", 420, 420)
+        totalsFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+        totalsFrame.msg = Label(totalsFrame, "", "text")
+        totalsFrame.msg:SetPoint("TOPLEFT", 16, -46)
+        totalsFrame.msg:SetWidth(388)
+        totalsFrame.msg:SetJustifyV("TOP")
+        totalsFrame.msg:SetSpacing(3)
+    end
+    totalsFrame.title:SetText(T("tot_title"))
+    totalsFrame.msg:SetText(totalsText())
+    totalsFrame:SetHeight(46 + totalsFrame.msg:GetStringHeight() + 18)
+    totalsFrame:Show()
+    totalsFrame:Raise()
+end
+
 -- Okno s vysvětlením pro uživatele (ikonka "i" v záhlaví)
 local infoFrame
 function UI.ShowInfo()
@@ -1453,7 +1535,10 @@ SlashCmdList.SUCDR = function(input)
         local name = rawArg ~= "" and rawArg or (UnitIsPlayer("target") and ns.UnitFull("target"))
         ns.Challenge.Send(name or nil)
     elseif cmd == "test" then
-        if arg == "clear" then
+        local part = arg:match("^clear%s+(%S+)$")
+        if part then
+            ns.Ledger.ClearOwn(part)
+        elseif arg == "clear" then
             ns.Ledger.ClearTest()
         else
             UI.ToggleTestMode()

@@ -258,5 +258,24 @@ n = a.run("""
 """)
 check(n == "1/1", "Vypnutá výzva se do pravého kliku nepřidá", n)
 
+# --- blackjack sám v testovacím režimu: boti rozdají, lížou a stojí, okno se překresluje -----
+for seed in range(12):
+    w = Net(["Anna"])
+    a = w.p("Anna")
+    a.run(f"math.randomseed({seed}); ns.UI.ShowTab('game'); G.testMode = true; ns.db.mode = 'bj'; "
+          "G.Create(100); G.AddBot(); G.AddBot(); G.Start()")
+    for _ in range(80):
+        w.step(1, 3)
+        a.run("local m = G.MyRollMax() if m then if G.CanStand() and G.FindPlayer(ns.Me()).last >= 15 then G.MyStand() "
+              "else __myroll = math.random(1, m) end end")
+        roll = a.run("local r = __myroll; __myroll = nil; return r")
+        if roll:
+            w.roll("Anna", roll, 1, 11)
+        if a.run("return G.state.phase") == "done":
+            break
+    if a.run("return G.state.phase") != "done":
+        break
+check(a.run("return G.state.phase") == "done", "Blackjack s boty vždy doběhne (12 her)", (seed, a.run("return G.state.curMax")))
+
 print()
 print("CHYBY celek:", FAILS or "žádné")

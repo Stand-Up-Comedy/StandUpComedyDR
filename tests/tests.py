@@ -258,5 +258,50 @@ l1, l2 = b.run("return ns.Tooltip.Lines('Bob-Drakthul')")
 check("Štamgast" in l1 and "Smolař" in l1 and "10 her, 0 výher" in l2, "Tooltip: Bob po 10 prohrách Štamgast + Smolař", (l1, l2))
 check(l1.index("Štamgast") < l1.index("Smolař"), "Tooltip: hodnost je první")
 
+# --- celkový přehled ------------------------------------------------------------
+w = World(["Anna", "Bob", "Cyril"])
+res = w.p("Anna").run("""
+    local A, B, C = 'A-R', 'B-R', 'C-R'
+    L.AddGame({ id = 'a', time = time(), bet = 100, mode = 'mass', winner = A, players = { A, B, C } }, true)
+    L.AddGame({ id = 'b', time = time(), bet = 50, mode = 'ring', winner = B, loser = C, players = { A, B, C } }, true)
+    L.AddGame({ id = 't', time = time(), bet = 999, mode = 'duel', winner = A, players = { A, B }, test = true }, true)
+    L.AddGame({ id = 'u', time = time(), bet = 999, mode = 'duel', winner = A, players = { A, B } }, false)
+    L.AddGame({ id = 'old', time = time() - 40 * 86400, bet = 10, mode = 'duel', winner = A, players = { A, B } }, true)
+    ns.db.debts['a:B-R'].paid = true
+    ns.db.debts['a:C-R'].partial = 30
+    local s = L.Totals(time() - 30 * 86400)
+    local all = L.Totals()
+    return table.concat({ s.games, s.volume, s.paid, s.open, s.best, s.players, s.modes.mass, all.games }, '/')
+""")
+check(res == "2/250/130/120/200/3/1/3", "Celkový přehled: počty a částky", res)
+
+# --- smazání her mezi vlastními postavami ------------------------------------------
+w = World(["Genoop", "Bob"])
+g = w.p("Genoop")
+g.run("""
+    local A, B, C = 'Genoop-R', 'Genntestt-Jinyrealm', 'Bob-Gendarme'
+    L.AddGame({ id = 'a', time = time(), bet = 10, mode = 'duel', winner = A, players = { A, B } }, true)
+    L.AddGame({ id = 'b', time = time(), bet = 10, mode = 'duel', winner = A, players = { A, C } }, true)
+    L.AddGame({ id = 'c', time = time(), bet = 10, mode = 'mass', winner = A, players = { A, B, C } }, true)
+    ns.db.debts['x:Genntestt-R'] = { id = 'x:Genntestt-R', game = 'x', from = 'Genntestt-R', to = A, amount = 5 }
+    ns.UI = { Confirm = function(text, btn) __text, __confirm = text, btn end }
+    L.ClearOwn('ge')
+""")
+check(g.run("return __confirm == nil"), "Smazání: kratší text než 3 se odmítne")
+g.run("L.ClearOwn('GEN')")
+check(g.run("return ns.db.games.a ~= nil"), "Smazání: bez potvrzení nic nezmizí")
+g.run("__confirm[1][2]()")
+res = g.run("return tostring(ns.db.games.a == nil) .. tostring(ns.db.games.b ~= nil) .. tostring(ns.db.games.c ~= nil) "
+            ".. tostring(ns.db.debts['x:Genntestt-R'] == nil) .. tostring(ns.db.debts['a:Genntestt-Jinyrealm'] == nil) "
+            ".. tostring(ns.db.debts['b:Bob-Gendarme'] ~= nil)")
+check(res == "true" * 6, "Smazání: jen hry samých vlastních postav (realm se nepočítá)", res)
+res = g.run("""
+    local ok = L.AddGame({ id = 'a', time = time(), bet = 10, mode = 'duel', winner = 'Genoop-R',
+        players = { 'Genoop-R', 'Genntestt-Jinyrealm' } }, true)
+    __deliver('DEBT', 'Genntestt-R', 'x:Genntestt-R;x;Genntestt-R;Genoop-Drakthul;5;1;0')
+    return tostring(ok) .. tostring(ns.db.debts['x:Genntestt-R'] == nil)
+""")
+check(res == "falsetrue", "Smazané se synchronizací nevrátí", res)
+
 print()
 print("CHYBY 0.11:", FAILS[FAILS_BEFORE:] if len(FAILS) > FAILS_BEFORE else "žádné")

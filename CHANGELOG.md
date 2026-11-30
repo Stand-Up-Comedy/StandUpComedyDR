@@ -2,6 +2,12 @@
 
 Poznámky k verzím SUCDR. Při vydání nové verze sem přidej sekci `## x.y.z` nahoru – text se použije jako popis releasu na GitHubu i jako changelog na CurseForge.
 
+## 0.13.0
+
+Nový režim **Blackjack** (zatím na zkoušku jen pro guild mastera a oficíry): každý začne dvěma hody 1-11, pak po kolech líže, nebo stojí. Přes 21 vypadává, nejblíž 21 bere sázku od ostatních. **Oko** (1 + 1 hned při rozdání) bere hned, víc ok se rozstřelí mezi sebou; 11 + 11 při rozdání platí jako 21.
+
+Guild master má ve Statistikách tlačítko **Celkem** s celkovým přehledem her a goldů.
+
 ## 0.12.1
 
 V Nastavení jde nově vypnout výzvu v pravém kliku na hráče (tituly v tooltipu šly vypnout už dřív). V záhlaví okna přibyla ikonka **i** s nápovědou. Po aktualizaci stačí /reload.
