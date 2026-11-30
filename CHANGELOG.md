@@ -2,6 +2,10 @@
 
 Poznámky k verzím SUCDR. Při vydání nové verze sem přidej sekci `## x.y.z` nahoru – text se použije jako popis releasu na GitHubu i jako changelog na CurseForge.
 
+## 0.13.1
+
+**Blackjack** je nově pro všechny, už ne jen pro guild mastera a oficíry. Hrát ho můžou jen hráči s verzí 0.13.0 a novější, ať si všichni aktualizují.
+
 ## 0.13.0
 
 Nový režim **Blackjack** (zatím na zkoušku jen pro guild mastera a oficíry): každý začne dvěma hody 1-11, pak po kolech líže, nebo stojí. Přes 21 vypadává, nejblíž 21 bere sázku od ostatních. **Oko** (1 + 1 hned při rozdání) bere hned, víc ok se rozstřelí mezi sebou; 11 + 11 při rozdání platí jako 21.
