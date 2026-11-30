@@ -258,5 +258,22 @@ l1, l2 = b.run("return ns.Tooltip.Lines('Bob-Drakthul')")
 check("Štamgast" in l1 and "Smolař" in l1 and "10 her, 0 výher" in l2, "Tooltip: Bob po 10 prohrách Štamgast + Smolař", (l1, l2))
 check(l1.index("Štamgast") < l1.index("Smolař"), "Tooltip: hodnost je první")
 
+# --- celkový přehled ------------------------------------------------------------
+w = World(["Anna", "Bob", "Cyril"])
+res = w.p("Anna").run("""
+    local A, B, C = 'A-R', 'B-R', 'C-R'
+    L.AddGame({ id = 'a', time = time(), bet = 100, mode = 'mass', winner = A, players = { A, B, C } }, true)
+    L.AddGame({ id = 'b', time = time(), bet = 50, mode = 'ring', winner = B, loser = C, players = { A, B, C } }, true)
+    L.AddGame({ id = 't', time = time(), bet = 999, mode = 'duel', winner = A, players = { A, B }, test = true }, true)
+    L.AddGame({ id = 'u', time = time(), bet = 999, mode = 'duel', winner = A, players = { A, B } }, false)
+    L.AddGame({ id = 'old', time = time() - 40 * 86400, bet = 10, mode = 'duel', winner = A, players = { A, B } }, true)
+    ns.db.debts['a:B-R'].paid = true
+    ns.db.debts['a:C-R'].partial = 30
+    local s = L.Totals(time() - 30 * 86400)
+    local all = L.Totals()
+    return table.concat({ s.games, s.volume, s.paid, s.open, s.best, s.players, s.modes.mass, all.games }, '/')
+""")
+check(res == "2/250/130/120/200/3/1/3", "Celkový přehled: počty a částky", res)
+
 print()
 print("CHYBY 0.11:", FAILS[FAILS_BEFORE:] if len(FAILS) > FAILS_BEFORE else "žádné")

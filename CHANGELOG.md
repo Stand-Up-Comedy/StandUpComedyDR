@@ -6,6 +6,8 @@ Poznámky k verzím SUCDR. Při vydání nové verze sem přidej sekci `## x.y.z
 
 Nový režim **Blackjack** (zatím na zkoušku jen pro guild mastera a oficíry): každý začne dvěma hody 1-11, pak po kolech líže, nebo stojí. Přes 21 vypadává, nejblíž 21 bere sázku od ostatních.
 
+Guild master má ve Statistikách tlačítko **Celkem** s celkovým přehledem her a goldů.
+
 ## 0.12.1
 
 V Nastavení jde nově vypnout výzvu v pravém kliku na hráče (tituly v tooltipu šly vypnout už dřív). V záhlaví okna přibyla ikonka **i** s nápovědou. Po aktualizaci stačí /reload.

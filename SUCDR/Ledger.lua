@@ -530,6 +530,44 @@ function L.Stats(since)
     return stats
 end
 
+-- Celkový přehled za období (jen z her, které mám uložené; bez testovacích a neověřených).
+-- since: čas od kdy, nebo nil = vše.
+function L.Totals(since)
+    since = since or 0
+    local t = { games = 0, volume = 0, bets = 0, players = 0, best = 0, bestName = nil, modes = {},
+        paid = 0, open = 0, settled = 0 }
+    local seen, counted = {}, {}
+    for id, g in pairs(db().games) do
+        if not g.test and not g.unverified and g.winner and (g.time or 0) >= since then
+            local payers = g.loser and 1 or (#g.players - 1)
+            local won = g.bet * payers
+            counted[id] = true
+            t.games = t.games + 1
+            t.volume = t.volume + won
+            t.bets = t.bets + g.bet
+            if won > t.best then t.best, t.bestName = won, g.winner end
+            t.modes[g.mode or "?"] = (t.modes[g.mode or "?"] or 0) + 1
+            for _, n in ipairs(g.players) do
+                if not seen[n] then seen[n], t.players = true, t.players + 1 end
+            end
+        end
+    end
+    -- stav dluhů z těch samých her
+    for _, d in pairs(db().debts) do
+        if not d.test and not d.unconfirmed and counted[d.game] then
+            if d.settled then
+                t.settled = t.settled + d.amount
+            elseif d.paid then
+                t.paid = t.paid + d.amount
+            else
+                t.paid = t.paid + (d.partial or 0)
+                t.open = t.open + L.Remaining(d)
+            end
+        end
+    end
+    return t
+end
+
 -- Odznaky a tituly ze statistik za zvolené období.
 -- High roller a Největší prohra má jen držitel rekordu (při shodě všichni se stejnou hodnotou).
 local ICON = "Interface\\Icons\\"

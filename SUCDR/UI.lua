@@ -1027,6 +1027,7 @@ end
 -- Záložka Statistiky (moje čísla + žebříček)
 ---------------------------------------------------------------------------
 local stp = {}
+local totalsFrame -- okno Celkem
 local PERIODS = { "all", "30", "7" }
 local SORTS = { "net", "wins", "games" }
 
@@ -1077,6 +1078,8 @@ local function BuildStats(p)
         ns.RefreshUI()
     end)
     stp.period:SetPoint("TOPRIGHT", 0, -2)
+    stp.totals = Loc(Btn(p, "", 100, 24, function() UI.ShowTotals() end), "btn_totals")
+    stp.totals:SetPoint("RIGHT", stp.period, "LEFT", -6, 0)
 
     local keys = { "stats_games", "stats_wins", "stats_net", "stats_best" }
     stp.cards = {}
@@ -1141,6 +1144,9 @@ local function RefreshStats()
     local mine = stats[me] or { games = 0, wins = 0, net = 0, best = 0, streak = 0, bestStreak = 0 }
 
     stp.period:SetText(T("stats_period_" .. period))
+    stp.totals:SetShown(ns.Sync.IsGuildMaster())
+    -- otevřený přehled se řídí stejným obdobím
+    if totalsFrame and totalsFrame:IsShown() then UI.ShowTotals() end
     stp.sort:SetText(T("stats_sort", T("stats_sort_" .. (ns.db.statsSort or "net"))))
     stp.cards[1].value:SetText(tostring(mine.games))
     local pct = mine.games > 0 and math.floor(mine.wins * 100 / mine.games + 0.5) or 0
@@ -1334,6 +1340,54 @@ function UI.ApplyTexts()
     for _, t in ipairs(texts) do t[1]:SetText(T(t[2])) end
     UpdateCheckHitRects()
     if f and f:IsShown() then SelectTab(current) end
+end
+
+-- Celkový přehled (jen guild master): okno s čísly za období zvolené ve statistikách
+local function totalsText()
+    local period = ns.db.statsPeriod or "all"
+    local since = (period ~= "all") and (time() - tonumber(period) * 86400) or nil
+    local s = ns.Ledger.Totals(since)
+    local modes = {}
+    for mode, n in pairs(s.modes) do modes[#modes + 1] = { mode, n } end
+    table.sort(modes, function(a, b)
+        if a[2] ~= b[2] then return a[2] > b[2] end
+        return a[1] < b[1]
+    end)
+    local lines = {
+        ACCENT .. T("stats_period_" .. period) .. "|r", "",
+        T("tot_games", s.games),
+        T("tot_volume", ns.Gold(s.volume)),
+        T("tot_paid", ns.Gold(s.paid)),
+        T("tot_open", ns.Gold(s.open)),
+        T("tot_settled", ns.Gold(s.settled)),
+        "",
+        s.bestName and T("tot_best", ns.Gold(s.best), ns.Display(s.bestName)) or T("tot_best_none"),
+        T("tot_avg", ns.Gold(s.games > 0 and math.floor(s.bets / s.games + 0.5) or 0)),
+        T("tot_players", s.players),
+        "", ACCENT .. T("tot_modes") .. "|r",
+    }
+    for _, m in ipairs(modes) do lines[#lines + 1] = ("%s: %d"):format(ns.Game.ModeName(m[1]), m[2]) end
+    lines[#lines + 1] = ""
+    lines[#lines + 1] = "|cff888888" .. T("tot_note") .. "|r"
+    return table.concat(lines, "\n")
+end
+
+function UI.ShowTotals()
+    if not ns.Sync.IsGuildMaster() then return end
+    if not totalsFrame then
+        totalsFrame = Window("SUCDRTotalsFrame", 420, 420)
+        totalsFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+        totalsFrame.msg = Label(totalsFrame, "", "text")
+        totalsFrame.msg:SetPoint("TOPLEFT", 16, -46)
+        totalsFrame.msg:SetWidth(388)
+        totalsFrame.msg:SetJustifyV("TOP")
+        totalsFrame.msg:SetSpacing(3)
+    end
+    totalsFrame.title:SetText(T("tot_title"))
+    totalsFrame.msg:SetText(totalsText())
+    totalsFrame:SetHeight(46 + totalsFrame.msg:GetStringHeight() + 18)
+    totalsFrame:Show()
+    totalsFrame:Raise()
 end
 
 -- Okno s vysvětlením pro uživatele (ikonka "i" v záhlaví)

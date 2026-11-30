@@ -90,6 +90,9 @@ ui("__rank = 3; ns.db.lotterySeen = { id = 'a', host = 'Bob-Drakthul', status = 
    "limit = 1, winner = 'Bob-Drakthul', number = 1, mine = '1-3,5' }; ns.RefreshUI()", "Loterie: pohled hráče")
 ui("ns.db.lotterySeen = nil; ns.UI.ShowTab('lottery'); ns.RefreshUI()", "Skrytá záložka u hráče")
 ui("ns.UI.ShowInfo(); ns.SetLang('en'); ns.UI.ShowInfo(); ns.SetLang('cs')", "Nápověda")
+ui("ns.db.games.t1 = { id = 't1', time = time(), bet = 100, mode = 'duel', winner = 'Anna-Drakthul', "
+   "players = { 'Anna-Drakthul', 'Bob-Drakthul' } }; __rank = 0; ns.UI.ShowTab('stats'); ns.UI.ShowTotals(); "
+   "ns.RefreshUI()", "Celkový přehled")
 ui("SlashCmdList.SUCDR('loterie'); SlashCmdList.SUCDR('help')", "Příkazy")
 
 print()
