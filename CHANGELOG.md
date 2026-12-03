@@ -2,6 +2,10 @@
 
 Poznámky k verzím SUCDR. Při vydání nové verze sem přidej sekci `## x.y.z` nahoru – text se použije jako popis releasu na GitHubu i jako changelog na CurseForge.
 
+## 0.14.0
+
+**Placení dluhů poštou.** U otevřené poštovní schránky tlačítko Zaplatit (záložka Dluhy) vyplní dopis věřiteli: jméno, předmět i goldy. Odeslat musíš sám. Po odeslání i po vybrání goldů ze schránky se dluh započítá sám (u dopisu, který nevyplnil addon, se nejdřív zeptá). U schránky addon připomene, kolik dlužíš.
+
 ## 0.13.1
 
 **Blackjack** je nově pro všechny, už ne jen pro guild mastera a oficíry. Hrát ho můžou jen hráči s verzí 0.13.0 a novější, ať si všichni aktualizují.
