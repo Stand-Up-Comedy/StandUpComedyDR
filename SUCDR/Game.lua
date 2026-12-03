@@ -11,7 +11,7 @@
 --   auto - volba při založení: 2 hráči = duel, víc = mass
 --   diff - rozdíl: všichni hodí jednou 1..start, nejnižší platí nejvyššímu rozdíl hodů
 --          (při shodě na nejvyšším nebo nejnižším hodu se hází znovu)
---   bj   - blackjack (zatím jen GM a oficíři): každý začne dvěma hody 1-11, pak se po kolech
+--   bj   - blackjack: každý začne dvěma hody 1-11, pak se po kolech
 --          buď líže (/roll 1-11), nebo stojí. Přes 21 vypadává, nejblíž 21 bere sázku od
 --          ostatních. Shoda na nejvyšším = rozstřel jen mezi nimi. Oko (1 + 1 při rozdání)
 --          bere hned, 11 + 11 při rozdání = 21.
@@ -24,18 +24,10 @@ local G = {}
 ns.Game = G
 G.state = nil
 
-G.MODES = { "auto", "duel", "mass", "ring", "diff" }
+G.MODES = { "auto", "duel", "mass", "ring", "diff", "bj" }
 G.BJ_ROLL, G.BJ_GOAL = 11, 21
 
--- Blackjack se zatím zkouší: vidí ho jen guild master a oficíři
-local function bjAllowed() return ns.Sync.IsOfficer() end
-function G.Modes()
-    if not bjAllowed() then return G.MODES end
-    local t = {}
-    for i, m in ipairs(G.MODES) do t[i] = m end
-    t[#t + 1] = "bj"
-    return t
-end
+function G.Modes() return G.MODES end
 function G.ModeName(m) return T("mode_" .. (m or "auto")) end
 function G.ModeHelp(m) return T("help_" .. (m or "auto")) end
 
@@ -316,7 +308,6 @@ end
 function G.Create(bet)
     local test = G.testMode
     local choice = ns.db.mode or "auto"
-    if choice == "bj" and not bjAllowed() then choice = "auto" end
     if not newLobby(bet, test, choice) then return end
     local me, start = ns.Me(), G.state.start
     G.AddPlayer(me)
@@ -1016,7 +1007,6 @@ end
 ns.OnComm("STATE", function(sender, rest)
     local s = deserialize(rest)
     if not s or s.host ~= sender then return end
-    if (s.mode == "bj" or s.choice == "bj") and not bjAllowed() then return end
     remember(s)
     local cur = G.state
     if cur and cur.isHost and cur.phase ~= "done" then

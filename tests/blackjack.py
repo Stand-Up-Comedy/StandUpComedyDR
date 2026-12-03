@@ -41,19 +41,15 @@ def stand(w, who):
     w.pump()
 
 
-# --- kdo ho vidí --------------------------------------------------------------
+# --- vidí ho všichni ------------------------------------------------------------
 w = World(["Anna", "Bob", "Cyril"])
 modes = "local m = G.Modes() return m[#m]"
-check(w.p("Anna").run(modes) == "bj", "GM má Blackjack v přepínači")
-check(w.p("Bob").run(modes) == "bj", "Oficír má Blackjack v přepínači")
-check(w.p("Cyril").run(modes) == "diff", "Ostatní Blackjack nemají")
+for n in ("Anna", "Bob", "Cyril"):
+    check(w.p(n).run(modes) == "bj", f"{n} má Blackjack v přepínači")
 w.p("Cyril").run("ns.db.mode = 'bj'; G.Create(100)")
-check(w.p("Cyril").run("return G.state.choice") == "auto", "Neoficír ho nezaloží ani uloženou volbou")
-w = World(["Anna", "Bob", "Cyril"])
-w.p("Anna").run("ns.db.mode = 'bj'; G.Create(100)")
 w.pump()
-check(w.p("Bob").run("return G.state ~= nil") and w.p("Cyril").run("return G.state == nil"),
-      "Lobby vidí oficír, ostatní ne")
+check(w.p("Cyril").run("return G.state.choice") == "bj", "Běžný hráč ho založí")
+check(w.p("Anna").run("return G.state ~= nil") and w.p("Bob").run("return G.state ~= nil"), "Lobby vidí všichni")
 
 # --- běžná hra: 2 hody, líznout / stát ------------------------------------------
 w, a = start(["Anna", "Bob"])
