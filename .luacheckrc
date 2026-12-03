@@ -41,4 +41,8 @@ read_globals = {
     -- Ostatní
     "GetTime", "BreakUpLargeNumbers", "InCombatLockdown", "GameTooltip", "tContains", "issecretvalue", "YES", "NO", "CANCEL", "geterrorhandler",
     "GetMoney", "ReloadUI", "InitiateTrade", "TradePlayerInputMoneyFrame", "MoneyInputFrame_SetCopper", "SetTradeMoney",
+    -- Pošta
+    "hooksecurefunc", "SendMail", "GetSendMailMoney", "TakeInboxMoney", "AutoLootMailItem", "GetInboxNumItems",
+    "GetInboxHeaderInfo", "MailFrameTab_OnClick", "SendMailNameEditBox", "SendMailSubjectEditBox", "SendMailMoney",
+    "SendMailSendMoneyButton", "SendMailCODButton",
 }

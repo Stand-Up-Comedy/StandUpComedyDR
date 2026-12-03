@@ -203,7 +203,7 @@ ns.OnComm("PAID", function(sender, id)
 end)
 
 -- Rozpočítá přijatou/odeslanou částku na nejstarší otevřené dluhy
-function L.ApplyPayment(from, to, amount)
+function L.ApplyPayment(from, to, amount, byMail)
     if not from or not to or amount <= 0 then return end
     local list = {}
     for _, d in pairs(db().debts) do
@@ -218,7 +218,7 @@ function L.ApplyPayment(from, to, amount)
         if amount >= rem then
             amount = amount - rem
             L.SetPaid(d.id, iAmCreditor)
-            ns.Print(ns.T("trade_paid", ns.Display(d.from), ns.Display(d.to), ns.Gold(d.amount)))
+            ns.Print(ns.T(byMail and "mail_paid" or "trade_paid", ns.Display(d.from), ns.Display(d.to), ns.Gold(d.amount)))
         else
             d.partial = (d.partial or 0) + amount
             ns.Print(ns.T("trade_partial", ns.Gold(amount), ns.Gold(L.Remaining(d))))
@@ -269,6 +269,7 @@ function L.Pay(creditor)
         ns.Print(T("pay_no_money", ns.Gold(amount)))
         return
     end
+    if L.MailboxOpen() then return L.PayByMail(creditor, amount) end
     local unit = ns.UnitByName(creditor)
     if not unit then
         ns.Print(T("pay_not_near", ns.Display(creditor)))
@@ -306,6 +307,147 @@ ns.On("UI_INFO_MESSAGE", function(_, msg)
     L.ApplyPayment(me, trade.partner, gave)
     trade = {}
 end)
+
+---------------------------------------------------------------------------
+-- Placení poštou (0.14.0). U otevřené schránky tlačítko Zaplatit vyplní dopis
+-- (příjemce, předmět se značkou SUCDR, goldy); odeslat musí hráč sám.
+-- Odeslané i vybrané goldy se pak rozpočítají na dluhy jako u tradu:
+-- dopis se značkou hned, jiný dopis s goldy až po potvrzení (může jít o něco jiného).
+---------------------------------------------------------------------------
+L.MAIL_TAG = "SUCDR"
+local mailbox, mailOut, mailIn, inbox = false, nil, nil, {}
+
+-- Předmět jen ASCII: font pošty nemá české znaky
+function L.MailSubject(gold) return ("%s dluh %dg"):format(L.MAIL_TAG, gold) end
+local function tagged(subject)
+    return type(subject) == "string" and subject:sub(1, #L.MAIL_TAG) == L.MAIL_TAG
+end
+
+function L.MailboxOpen()
+    return mailbox and SendMailNameEditBox ~= nil and SendMailMoney ~= nil
+end
+
+-- Součet otevřených dluhů from -> to (i neověřených, platba je potvrdí)
+local function openSum(from, to)
+    local sum = 0
+    for _, d in pairs(db().debts) do
+        if not d.paid and not d.test and d.from == from and d.to == to then sum = sum + L.Remaining(d) end
+    end
+    return sum
+end
+
+-- Jméno z pošty ("Pepa" / "pepa-Realm") -> uložené jméno protistrany s otevřeným dluhem
+function L.MailPartner(name, iAmDebtor)
+    if type(name) ~= "string" or name == "" or ns.IsSecret(name) then return nil end
+    local want = name:lower()
+    local full = (name:find("-", 1, true) and name or (name .. "-" .. ns.Realm())):lower()
+    local me, found = ns.Me(), {}
+    for _, d in pairs(db().debts) do
+        local other = iAmDebtor and d.to or d.from
+        local mine = iAmDebtor and d.from or d.to
+        if not d.paid and not d.test and mine == me then
+            local lo = other:lower()
+            if lo == full then return other end
+            if not name:find("-", 1, true) and lo:match("^[^-]+") == want then found[other] = true end
+        end
+    end
+    local only
+    for n in pairs(found) do
+        if only then return nil end -- víc hráčů stejného jména na různých realmech
+        only = n
+    end
+    return only
+end
+
+local function mailSettle(from, to, gold, isTagged)
+    if gold <= 0 or openSum(from, to) <= 0 then return end
+    if isTagged or not (ns.UI and ns.UI.Confirm) then
+        if isTagged then L.ApplyPayment(from, to, gold, true) end
+        return
+    end
+    local T, me = ns.T, ns.Me()
+    local text = (from == me)
+        and T("mail_ask_sent", ns.Gold(gold), ns.Display(to), ns.Gold(openSum(from, to)))
+        or T("mail_ask_got", ns.Display(from), ns.Gold(gold), ns.Gold(openSum(from, to)))
+    ns.UI.Confirm(text, {
+        { T("btn_mail_count"), function() L.ApplyPayment(from, to, gold, true) end, true },
+        { T("btn_mail_skip") },
+    })
+end
+
+function L.PayByMail(creditor, gold)
+    local T = ns.T
+    if MailFrameTab_OnClick then pcall(MailFrameTab_OnClick, nil, 2) end
+    SendMailNameEditBox:SetText(Ambiguate(creditor, "mail"))
+    if SendMailSubjectEditBox then SendMailSubjectEditBox:SetText(L.MailSubject(gold)) end
+    if SendMailSendMoneyButton then SendMailSendMoneyButton:SetChecked(true) end
+    if SendMailCODButton then SendMailCODButton:SetChecked(false) end
+    if MoneyInputFrame_SetCopper then pcall(MoneyInputFrame_SetCopper, SendMailMoney, gold * 10000) end
+    ns.Print(T("pay_mail_started", ns.Gold(gold), ns.Display(creditor)))
+end
+
+-- Dlužník: odeslaný dopis s goldy
+function L.OnSendMail(recipient, subject)
+    mailOut = nil
+    local copper = GetSendMailMoney and GetSendMailMoney() or 0
+    if copper < 10000 then return end
+    local to = L.MailPartner(recipient, true)
+    if to then mailOut = { to = to, gold = math.floor(copper / 10000), tagged = tagged(subject), t = GetTime() } end
+end
+ns.On("MAIL_SEND_SUCCESS", function()
+    local m = mailOut
+    mailOut = nil
+    if m and GetTime() - m.t < 300 then mailSettle(ns.Me(), m.to, m.gold, m.tagged) end
+end)
+ns.On("MAIL_FAILED", function() mailOut = nil end)
+
+-- Věřitel: přehled dopisů s goldy (čte se před vybráním, po něm už v hlavičce nejsou)
+local function scanInbox()
+    inbox = {}
+    if not GetInboxNumItems or not GetInboxHeaderInfo then return end
+    for i = 1, GetInboxNumItems() do
+        local _, _, sender, subject, money, cod, _, _, _, wasReturned, _, _, isGM = GetInboxHeaderInfo(i)
+        if (money or 0) >= 10000 and (cod or 0) == 0 and not wasReturned and not isGM then
+            inbox[i] = { sender = sender, subject = subject, gold = math.floor(money / 10000) }
+        end
+    end
+end
+
+function L.OnTakeMail(index)
+    local m = inbox[index]
+    if not m then return end
+    local from = L.MailPartner(m.sender, false)
+    if from then mailIn = { from = from, gold = m.gold, tagged = tagged(m.subject), t = GetTime(), money = GetMoney() } end
+end
+ns.On("PLAYER_MONEY", function()
+    local m = mailIn
+    if not m or GetTime() - m.t > 15 then return end
+    if GetMoney() - m.money < m.gold * 10000 then return end -- goldy ještě nepřišly
+    mailIn = nil
+    mailSettle(m.from, ns.Me(), m.gold, m.tagged)
+end)
+
+ns.On("MAIL_SHOW", function()
+    mailbox = true
+    scanInbox()
+    -- připomínka u schránky: komu dlužím
+    if not db().remind then return end
+    local me, total = ns.Me(), 0
+    for _, d in pairs(db().debts) do
+        if not d.paid and not d.test and not d.unconfirmed and d.from == me then
+            total = total + L.Remaining(d)
+        end
+    end
+    if total > 0 then ns.Print(ns.T("mail_hint", ns.Gold(total))) end
+end)
+ns.On("MAIL_INBOX_UPDATE", scanInbox)
+ns.On("MAIL_CLOSED", function() mailbox, mailOut = false, nil end)
+
+if hooksecurefunc then
+    if SendMail then hooksecurefunc("SendMail", function(r, s) L.OnSendMail(r, s) end) end
+    if TakeInboxMoney then hooksecurefunc("TakeInboxMoney", function(i) L.OnTakeMail(i) end) end
+    if AutoLootMailItem then hooksecurefunc("AutoLootMailItem", function(i) L.OnTakeMail(i) end) end
+end
 
 ---------------------------------------------------------------------------
 -- Synchronizace přes guildu
